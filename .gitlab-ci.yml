@@ -1,0 +1,49 @@
+image: maven:3.9.5-eclipse-temurin-21
+
+variables:
+  MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end"
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: ""
+
+stages:
+  - build
+  - package
+  - dockerize
+
+before_script:
+  - echo "🛠️ Preparing environment..."
+
+cache:
+  paths:
+    - .m2/repository
+
+build_app:
+  stage: build
+  script:
+    - mvn $MAVEN_CLI_OPTS clean compile
+
+package_app:
+  stage: package
+  only:
+    - release
+  script:
+    - mvn $MAVEN_CLI_OPTS clean package -DskipTests
+  artifacts:
+    paths:
+      - target/*.jar
+
+dockerize:
+  stage: dockerize
+  image: docker:latest
+  only:
+    - release
+  services:
+    - docker:dind
+  variables:
+    IMAGE_NAME: registry.gitlab.com/$CI_PROJECT_PATH
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+    - docker build -t $IMAGE_NAME:$CI_COMMIT_SHORT_SHA .
+    - docker push $IMAGE_NAME:$CI_COMMIT_SHORT_SHA
+    - docker tag $IMAGE_NAME:$CI_COMMIT_SHORT_SHA $IMAGE_NAME:latest
+    - docker push $IMAGE_NAME:latest

@@ -1,0 +1,59 @@
+package com.ci.medhead.controller;
+
+import com.ci.medhead.model.dto.EmergencyRequest;
+import com.ci.medhead.model.dto.EmergencyResponse;
+import com.ci.medhead.model.dao.Specialty;
+import com.ci.medhead.service.ServiceEmergency;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(ControllerEmergency.class)
+class ControllerEmergencyTest {
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private ObjectMapper mapper;
+
+    @MockitoBean
+    private ServiceEmergency service;
+
+    @Test
+    void routeOk() throws Exception {
+        EmergencyResponse mock = new EmergencyResponse(1L, "Fred Brooks", 0.42, true);
+        when(service.routeAndReserve(any(EmergencyRequest.class))).thenReturn(mock);
+
+        EmergencyRequest req = new EmergencyRequest(48.8566, 2.3522, Specialty.CARDIOLOGY);
+
+        mvc.perform(post("/api/emergencies/route")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hospitalId").value("H1"))
+                .andExpect(jsonPath("$.reserved").value(true));
+    }
+
+    @Test
+    void routeUnavailableReturns503() throws Exception {
+        EmergencyResponse mock = new EmergencyResponse(null, null, Double.NaN, false);
+        when(service.routeAndReserve(any(EmergencyRequest.class))).thenReturn(mock);
+
+        EmergencyRequest req = new EmergencyRequest(48.0, 2.0, Specialty.CARDIOLOGY);
+
+        mvc.perform(post("/api/emergencies/route")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(req)))
+                .andExpect(status().isServiceUnavailable());
+    }
+}
