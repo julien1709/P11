@@ -8,7 +8,7 @@ export const options = {
             rate: 800,                // 800 requêtes/s
             timeUnit: '1s',
             duration: '30s',
-            preAllocatedVUs: 200,
+            preAllocatedVUs: 50,
             maxVUs: 1000,
         },
     },
@@ -23,6 +23,9 @@ export default function () {
         latitude: 48.8566,
         longitude: 2.3522,
         specialty: 'CARDIOLOGY',
+        firstName: 'TEST',
+        lastName: 'TEST',
+        phoneNumber: '0612345678'
     });
 
     const params = {

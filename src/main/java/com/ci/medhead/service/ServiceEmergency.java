@@ -18,13 +18,16 @@ public class ServiceEmergency {
 
 	private final RepositoryHospital repositoryHospital;
 	private final GoogleDistanceService googleDistanceService;
+	private final ServicePatient servicePatient;
 
 	@Value("${google.api.key}")
 	private String googleApiKey;
 
-	public ServiceEmergency(RepositoryHospital repositoryHospital, GoogleDistanceService googleDistanceService) {
+	public ServiceEmergency(RepositoryHospital repositoryHospital, GoogleDistanceService googleDistanceService,
+		ServicePatient servicePatient) {
 		this.repositoryHospital = repositoryHospital;
 		this.googleDistanceService = googleDistanceService;
+		this.servicePatient = servicePatient;
 	}
 
 	/**
@@ -52,6 +55,10 @@ public class ServiceEmergency {
 	 * Choisit l’hôpital et réserve un lit
 	 */
 	public EmergencyResponse routeAndReserve(EmergencyRequest req) {
+		if(StringUtils.isEmpty(req.getPhoneNumber()) || !req.getPhoneNumber().matches("^\\d{10}$")) {
+			throw new IllegalArgumentException("Invalid phone number");
+		}
+
 		List<Hospital> candidates = repositoryHospital.findAll().stream()
 			.filter(h -> h.getAvailableBeds() > 0)
 			.filter(h -> h.getSpecialties().contains(req.getSpecialty()))
@@ -68,6 +75,9 @@ public class ServiceEmergency {
 		Hospital chosen = result.hospital();
 
 		boolean reserved = chosen.reserveOneBed();
+		if(reserved) {
+			servicePatient.findByNameOrCreate(req.getFirstName(), req.getLastName(), req.getPhoneNumber());
+		}
 		repositoryHospital.save(chosen);
 
 		return new EmergencyResponse(chosen.getId(), chosen.getName(), result.distanceKm(), reserved);

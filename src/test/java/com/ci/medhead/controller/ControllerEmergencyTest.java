@@ -4,6 +4,7 @@ import com.ci.medhead.model.dto.EmergencyRequest;
 import com.ci.medhead.model.dto.EmergencyResponse;
 import com.ci.medhead.model.dao.Specialty;
 import com.ci.medhead.service.ServiceEmergency;
+import com.ci.medhead.service.ServiceUser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,8 +15,10 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 @WebMvcTest(ControllerEmergency.class)
 class ControllerEmergencyTest {
@@ -29,19 +32,29 @@ class ControllerEmergencyTest {
     @MockitoBean
     private ServiceEmergency service;
 
+    @MockitoBean
+    private ServiceUser serviceUser;
+
+
     @Test
     void routeOk() throws Exception {
         EmergencyResponse mock = new EmergencyResponse(1L, "Fred Brooks", 0.42, true);
         when(service.routeAndReserve(any(EmergencyRequest.class))).thenReturn(mock);
 
-        EmergencyRequest req = new EmergencyRequest(48.8566, 2.3522, Specialty.CARDIOLOGY);
+        EmergencyRequest req = new EmergencyRequest(
+            48.8566, 2.3522, Specialty.CARDIOLOGY,
+            "Test", "Test", "0606060606"
+        );
 
-        mvc.perform(post("/api/emergencies/route")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(req)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.hospitalId").value("H1"))
-                .andExpect(jsonPath("$.reserved").value(true));
+        mvc.perform(post("/emergencies/route")
+                .with(csrf())
+                .with(user("test").roles("USER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(req)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.hospitalId").value(1))
+            .andExpect(jsonPath("$.hospitalName").value("Fred Brooks"))
+            .andExpect(jsonPath("$.reserved").value(true));
     }
 
     @Test
@@ -49,11 +62,54 @@ class ControllerEmergencyTest {
         EmergencyResponse mock = new EmergencyResponse(null, null, Double.NaN, false);
         when(service.routeAndReserve(any(EmergencyRequest.class))).thenReturn(mock);
 
-        EmergencyRequest req = new EmergencyRequest(48.0, 2.0, Specialty.CARDIOLOGY);
+        EmergencyRequest req = new EmergencyRequest(
+            48.0, 2.0, Specialty.CARDIOLOGY,
+            "Test", "Test", "0606060606"
+        );
 
-        mvc.perform(post("/api/emergencies/route")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(req)))
-                .andExpect(status().isServiceUnavailable());
+        mvc.perform(post("/emergencies/route")
+                .with(csrf())
+                .with(user("test").roles("USER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(req)))
+            .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void invalidPhoneReturns400() throws Exception {
+        when(service.routeAndReserve(any(EmergencyRequest.class)))
+            .thenThrow(new IllegalArgumentException("Invalid phone number"));
+
+        EmergencyRequest req = new EmergencyRequest(
+            48.8566, 2.3522, Specialty.CARDIOLOGY,
+            "Jean", "Dupont", "abc" // téléphone invalide
+        );
+
+        mvc.perform(post("/emergencies/route")
+                .with(csrf())
+                .with(user("test").roles("USER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(req)))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string("Invalid phone number"));
+    }
+
+    @Test
+    void unexpectedErrorReturns500() throws Exception {
+        when(service.routeAndReserve(any(EmergencyRequest.class)))
+            .thenThrow(new RuntimeException("Unexpected error"));
+
+        EmergencyRequest req = new EmergencyRequest(
+            48.8566, 2.3522, Specialty.CARDIOLOGY,
+            "Jean", "Dupont", "0606060606"
+        );
+
+        mvc.perform(post("/emergencies/route")
+                .with(csrf())
+                .with(user("test").roles("USER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(req)))
+            .andExpect(status().isInternalServerError())
+            .andExpect(content().string("Unexpected error"));
     }
 }

@@ -19,4 +19,11 @@ public class EmergencyRequest {
 	private Double longitude;
 	@NotNull
 	private Specialty specialty;
+
+	@NotNull
+	private String firstName;
+	@NotNull
+	private String lastName;
+	@NotNull
+	private String phoneNumber;
 }
