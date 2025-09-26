@@ -1,7 +1,7 @@
 image: maven:3.9.5-eclipse-temurin-21
 
 variables:
-  MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end"
+  MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end -Dfile.encoding=UTF-8"
   DOCKER_DRIVER: overlay2
   DOCKER_TLS_CERTDIR: ""
 
