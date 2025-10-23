@@ -42,7 +42,7 @@ class ControllerEmergencyTest {
         when(service.routeAndReserve(any(EmergencyRequest.class))).thenReturn(mock);
 
         EmergencyRequest req = new EmergencyRequest(
-            48.8566, 2.3522, Specialty.CARDIOLOGY,
+            48.8566, 2.3522, Specialty.CARDIOLOGY.getDisplayName(),
             "Test", "Test", "0606060606"
         );
 
@@ -63,7 +63,7 @@ class ControllerEmergencyTest {
         when(service.routeAndReserve(any(EmergencyRequest.class))).thenReturn(mock);
 
         EmergencyRequest req = new EmergencyRequest(
-            48.0, 2.0, Specialty.CARDIOLOGY,
+            48.0, 2.0, Specialty.CARDIOLOGY.getDisplayName(),
             "Test", "Test", "0606060606"
         );
 
@@ -81,7 +81,7 @@ class ControllerEmergencyTest {
             .thenThrow(new IllegalArgumentException("Invalid phone number"));
 
         EmergencyRequest req = new EmergencyRequest(
-            48.8566, 2.3522, Specialty.CARDIOLOGY,
+            48.8566, 2.3522, Specialty.CARDIOLOGY.getDisplayName(),
             "Jean", "Dupont", "abc" // téléphone invalide
         );
 
@@ -100,7 +100,7 @@ class ControllerEmergencyTest {
             .thenThrow(new RuntimeException("Unexpected error"));
 
         EmergencyRequest req = new EmergencyRequest(
-            48.8566, 2.3522, Specialty.CARDIOLOGY,
+            48.8566, 2.3522, Specialty.CARDIOLOGY.getDisplayName(),
             "Jean", "Dupont", "0606060606"
         );
 

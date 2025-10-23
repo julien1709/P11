@@ -1,5 +1,5 @@
 import http from 'k6/http';
-import { check, sleep } from 'k6';
+import { check } from 'k6';
 
 export const options = {
     scenarios: {
@@ -9,7 +9,7 @@ export const options = {
             timeUnit: '1s',
             duration: '30s',
             preAllocatedVUs: 50,
-            maxVUs: 1000,
+            maxVUs: 800,
         },
     },
     thresholds: {
@@ -22,7 +22,7 @@ export default function () {
     const payload = JSON.stringify({
         latitude: 48.8566,
         longitude: 2.3522,
-        specialty: 'CARDIOLOGY',
+        specialty: 'Chirurgie cardiothoracique',
         firstName: 'TEST',
         lastName: 'TEST',
         phoneNumber: '0612345678'
@@ -39,6 +39,4 @@ export default function () {
     check(res, {
         'status is 200 or 503': (r) => r.status === 200 || r.status === 503,
     });
-
-    sleep(0.001); // minime pour simuler RPS max
 }

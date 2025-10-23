@@ -2,8 +2,12 @@ package com.ci.medhead.service;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 import com.ci.medhead.model.dao.Hospital;
+import com.ci.medhead.model.dao.Specialty;
 import com.ci.medhead.model.dto.DistanceMatrixResponse;
 import com.ci.medhead.model.dto.EmergencyRequest;
 import com.ci.medhead.model.dto.EmergencyResponse;
@@ -12,9 +16,12 @@ import jakarta.annotation.PostConstruct;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ServiceEmergency {
+
+	private static final ExecutorService VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
 	private final RepositoryHospital repositoryHospital;
 	private final GoogleDistanceService googleDistanceService;
@@ -54,34 +61,36 @@ public class ServiceEmergency {
 	/**
 	 * Choisit l’hôpital et réserve un lit
 	 */
+	@Transactional
 	public EmergencyResponse routeAndReserve(EmergencyRequest req) {
-		if(StringUtils.isEmpty(req.getPhoneNumber()) || !req.getPhoneNumber().matches("^\\d{10}$")) {
+		if (StringUtils.isEmpty(req.getPhoneNumber()) || !req.getPhoneNumber().matches("^\\d{10}$")) {
 			throw new IllegalArgumentException("Invalid phone number");
 		}
 
-		List<Hospital> candidates = repositoryHospital.findAll().stream()
-			.filter(h -> h.getAvailableBeds() > 0)
-			.filter(h -> h.getSpecialties().contains(req.getSpecialty()))
-			.sorted(Comparator.comparingDouble(h ->
-				distanceKm(req.getLatitude(), req.getLongitude(), h.getLat(), h.getLon())))
-			.limit(3)
-			.toList();
-
-		if(candidates.isEmpty()) {
+		List<Hospital> candidates = repositoryHospital.findNearestHospitals(
+			req.getLatitude(), req.getLongitude(),
+			Specialty.fromDisplayName(req.getSpecialty()).getGroup().name()
+		);
+		if (candidates.isEmpty()) {
 			return new EmergencyResponse(null, null, Double.NaN, false);
 		}
 
 		RoadResult result = getNearestByRoad(req, candidates);
 		Hospital chosen = result.hospital();
 
-		boolean reserved = chosen.reserveOneBed();
-		if(reserved) {
-			servicePatient.findByNameOrCreate(req.getFirstName(), req.getLastName(), req.getPhoneNumber());
+		int updated = repositoryHospital.decrementAvailableBedIfPossible(chosen.getId());
+		boolean reserved = updated > 0;
+
+		if (reserved) {
+			CompletableFuture.runAsync(() ->
+					servicePatient.findByNameOrCreate(req.getFirstName(), req.getLastName(), req.getPhoneNumber()),
+				VIRTUAL_EXECUTOR
+			);
 		}
-		repositoryHospital.save(chosen);
 
 		return new EmergencyResponse(chosen.getId(), chosen.getName(), result.distanceKm(), reserved);
 	}
+
 
 	private RoadResult getNearestByRoad(EmergencyRequest req, List<Hospital> hospitals) {
 		String origins = req.getLatitude() + "," + req.getLongitude();

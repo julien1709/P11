@@ -36,17 +36,9 @@ public class Hospital {
 	@Column(name = "lon")
 	private double lon;
 
-	@Column(name = "specialities")
-	private Set<Specialty> specialties;
+	@Column(name = "speciality_groups")
+	private Set<SpecialtyGroup> specialtyGroups;
 
 	@Column(name = "availableBeds")
 	private Integer availableBeds;
-
-	public boolean reserveOneBed() {
-		if (availableBeds > 0) {
-			availableBeds--;
-			return true;
-		}
-		return false;
-	}
 }

@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 @CrossOrigin
 public abstract class GenericController<DTO, DAO, ID> {
 
-	private final GenericService<DTO, DAO, ID> service;
+	protected final GenericService<DTO, DAO, ID> service;
 
 	protected GenericController(GenericService<DTO, DAO, ID> service) {
 		this.service = service;

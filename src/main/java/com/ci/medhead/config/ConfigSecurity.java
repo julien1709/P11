@@ -26,7 +26,8 @@ public class ConfigSecurity {
 		"/swagger-ui/**",
 		"/v3/api-docs/**",
 		"/webjars/**",
-		"/emergencies/route"
+		"/emergencies/route",
+		"/hospital/specialties"
 	};
 
 	private final JwtAuthenticationFilter jwtAuthenticationFilter;

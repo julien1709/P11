@@ -18,7 +18,7 @@ public class EmergencyRequest {
 	@NotNull
 	private Double longitude;
 	@NotNull
-	private Specialty specialty;
+	private String specialty;
 
 	@NotNull
 	private String firstName;

@@ -2,9 +2,7 @@ package com.ci.medhead.model.dto;
 
 import java.io.Serializable;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
-import com.ci.medhead.model.dao.Role;
-import com.ci.medhead.model.dao.Specialty;
+import com.ci.medhead.model.dao.SpecialtyGroup;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import lombok.AllArgsConstructor;
@@ -31,7 +29,7 @@ public class DTOHospital implements Serializable {
 	private Double lon;
 
 	@JsonProperty("specialities")
-	private Set<Specialty> specialities;
+	private Set<SpecialtyGroup> specialtyGroups;
 
 	@Column(name = "availableBeds")
 	private Integer availableBeds;
