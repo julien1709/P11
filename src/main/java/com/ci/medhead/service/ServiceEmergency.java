@@ -12,6 +12,7 @@ import com.ci.medhead.model.dto.DistanceMatrixResponse;
 import com.ci.medhead.model.dto.EmergencyRequest;
 import com.ci.medhead.model.dto.EmergencyResponse;
 import com.ci.medhead.repository.RepositoryHospital;
+import com.ci.medhead.repository.RepositorySpecialty;
 import jakarta.annotation.PostConstruct;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,15 +27,17 @@ public class ServiceEmergency {
 	private final RepositoryHospital repositoryHospital;
 	private final GoogleDistanceService googleDistanceService;
 	private final ServicePatient servicePatient;
+	private final RepositorySpecialty repositorySpecialty;
 
 	@Value("${google.api.key}")
 	private String googleApiKey;
 
 	public ServiceEmergency(RepositoryHospital repositoryHospital, GoogleDistanceService googleDistanceService,
-		ServicePatient servicePatient) {
+		ServicePatient servicePatient, RepositorySpecialty repositorySpecialty) {
 		this.repositoryHospital = repositoryHospital;
 		this.googleDistanceService = googleDistanceService;
 		this.servicePatient = servicePatient;
+		this.repositorySpecialty = repositorySpecialty;
 	}
 
 	/**
@@ -67,19 +70,28 @@ public class ServiceEmergency {
 			throw new IllegalArgumentException("Invalid phone number");
 		}
 
-		List<Hospital> candidates = repositoryHospital.findNearestHospitals(
-			req.getLatitude(), req.getLongitude(),
-			Specialty.fromDisplayName(req.getSpecialty()).getGroup().name()
-		);
+		long start = System.currentTimeMillis();
+		List<Hospital> candidates = repositoryHospital.findNearestHospitalsBySpecialty(
+			req.getLatitude(), req.getLongitude(), req.getSpecialty());
+		System.out.println("SQL: " + (System.currentTimeMillis() - start) + "ms");
+
 		if (candidates.isEmpty()) {
 			return new EmergencyResponse(null, null, Double.NaN, false);
 		}
+		start = System.currentTimeMillis();
 
 		RoadResult result = getNearestByRoad(req, candidates);
+		System.out.println("Google: " + (System.currentTimeMillis() - start) + "ms");
+
 		Hospital chosen = result.hospital();
 
+		start = System.currentTimeMillis();
 		int updated = repositoryHospital.decrementAvailableBedIfPossible(chosen.getId());
+		System.out.println("UPDATE: " + (System.currentTimeMillis() - start) + "ms");
+
 		boolean reserved = updated > 0;
+
+		start = System.currentTimeMillis();
 
 		if (reserved) {
 			CompletableFuture.runAsync(() ->
@@ -87,64 +99,89 @@ public class ServiceEmergency {
 				VIRTUAL_EXECUTOR
 			);
 		}
+		System.out.println("Patient async launch: " + (System.currentTimeMillis() - start) + "ms");
 
 		return new EmergencyResponse(chosen.getId(), chosen.getName(), result.distanceKm(), reserved);
 	}
 
-
 	private RoadResult getNearestByRoad(EmergencyRequest req, List<Hospital> hospitals) {
 		String origins = req.getLatitude() + "," + req.getLongitude();
+
+		// 1️⃣ Tri rapide par Haversine
+		Hospital nearestGeo = hospitals.stream()
+			.min(Comparator.comparingDouble(h -> distanceKm(
+				req.getLatitude(), req.getLongitude(), h.getLat(), h.getLon())))
+			.orElse(null);
+
+		if (nearestGeo == null) return new RoadResult(null, Double.NaN);
+
+		double distKm = distanceKm(req.getLatitude(), req.getLongitude(), nearestGeo.getLat(), nearestGeo.getLon());
+
+		// 2️⃣ Si déjà < 5 km -> inutile d’appeler Google
+		if (distKm < 5.0) {
+			return new RoadResult(nearestGeo, distKm);
+		}
+
+		// 3️⃣ Sinon, appel Google optimisé
 		String destinations = hospitals.stream()
 			.map(h -> h.getLat() + "," + h.getLon())
 			.collect(Collectors.joining("|"));
 
 		try {
 			DistanceMatrixResponse response = googleDistanceService.fetchGoogleDistances(origins, destinations);
-			if(response != null && !response.rows().isEmpty()) {
+			if (response != null && !response.rows().isEmpty()) {
 				return chooseBestHospital(hospitals, response);
 			}
-		} catch(Exception e) {
+		} catch (Exception e) {
 			System.err.println("Google API call failed: " + e.getMessage());
 		}
 
-		return getBestByHaversine(req, hospitals);
+		return new RoadResult(nearestGeo, distKm);
 	}
+
 
 	/**
 	 * Choisit le meilleur hôpital d’après Google et met en cache
 	 */
 	private RoadResult chooseBestHospital(List<Hospital> hospitals, DistanceMatrixResponse response) {
-		List<DistanceMatrixResponse.Element> elements = response.rows().getFirst().elements();
+		if (response == null || response.rows() == null || response.rows().isEmpty()) {
+			// Fallback immédiat : on prend le premier
+			Hospital fallback = hospitals.getFirst();
+			return new RoadResult(fallback, Double.NaN);
+		}
 
-		Hospital best = hospitals.getFirst();
+		List<DistanceMatrixResponse.Element> elements = response.rows().getFirst().elements();
+		if (elements == null || elements.isEmpty()) {
+			Hospital fallback = hospitals.getFirst();
+			return new RoadResult(fallback, Double.NaN);
+		}
+
+		Hospital best = null;
 		double bestKm = Double.MAX_VALUE;
 
-		for(int i = 0; i < elements.size(); i++) {
+		for (int i = 0; i < Math.min(elements.size(), hospitals.size()); i++) {
 			DistanceMatrixResponse.Element e = elements.get(i);
-			if("OK".equals(e.status()) && e.distance() != null) {
-				double km = e.distance().value() / 1000.0;
 
-				if(km < bestKm) {
+			if (e != null && "OK".equalsIgnoreCase(e.status()) && e.distance() != null) {
+				double km = e.distance().value() / 1000.0;
+				if (km < bestKm) {
 					bestKm = km;
 					best = hospitals.get(i);
 				}
 			}
 		}
+
+		if (best == null) {
+			// Aucun résultat valide de Google → fallback sur le premier
+			best = hospitals.getFirst();
+			bestKm = distanceKm(
+				best.getLat(), best.getLon(),
+				hospitals.getFirst().getLat(), hospitals.getFirst().getLon());
+		}
+
 		return new RoadResult(best, bestKm);
 	}
 
-	/**
-	 * Fallback Haversine
-	 */
-	private RoadResult getBestByHaversine(EmergencyRequest req, List<Hospital> hospitals) {
-		Hospital best = hospitals.stream()
-			.min(Comparator.comparingDouble(h ->
-				distanceKm(req.getLatitude(), req.getLongitude(), h.getLat(), h.getLon())))
-			.orElse(hospitals.getFirst());
-
-		double dist = distanceKm(req.getLatitude(), req.getLongitude(), best.getLat(), best.getLon());
-		return new RoadResult(best, dist);
-	}
 
 	/**
 	 * Résultat encapsulé

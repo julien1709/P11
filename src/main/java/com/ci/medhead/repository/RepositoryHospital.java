@@ -11,25 +11,28 @@ import org.springframework.stereotype.Repository;
 public interface RepositoryHospital extends DAORepository<Hospital, Long> {
 
 	@Query(value = """
-    SELECT h.*, 
+    SELECT h.*,
            (6371 * acos(
                 cos(radians(:lat)) * cos(radians(h.lat)) *
                 cos(radians(h.lon) - radians(:lon)) +
                 sin(radians(:lat)) * sin(radians(h.lat))
            )) AS distance_km
     FROM hospital h
+    JOIN hospital_specialty_group hsg ON h.id_hospital = hsg.id_hospital
+    JOIN specialty_group g ON g.id = hsg.specialty_group_id
+    JOIN specialty s ON s.group_id = g.id
     WHERE h.available_beds > 0
-    AND h.speciality_groups LIKE %:specialtyGroup%
+      AND LOWER(s.display_name) = LOWER(:specialtyDisplayName)
     ORDER BY distance_km ASC
     LIMIT 3
     """, nativeQuery = true)
-	List<Hospital> findNearestHospitals(
+	List<Hospital> findNearestHospitalsBySpecialty(
 		@Param("lat") double lat,
 		@Param("lon") double lon,
-		@Param("specialtyGroup") String specialtyGroup
+		@Param("specialtyDisplayName") String specialtyDisplayName
 	);
 
-	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Modifying()
 	@Query(value = "UPDATE hospital SET available_beds = available_beds - 1 WHERE id_hospital = :id AND available_beds > 0", nativeQuery = true)
 	int decrementAvailableBedIfPossible(@Param("id") long id);
 }

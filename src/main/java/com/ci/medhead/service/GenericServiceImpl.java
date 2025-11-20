@@ -23,7 +23,7 @@ public abstract class GenericServiceImpl<DTO, DAO, ID> implements GenericService
 
 	public final Function<DAO, DTO> entityToDtoMapper;
 	protected final DAORepository<DAO, ID> repository;
-	private final Function<DTO, DAO> dtoToEntityMapper;
+	public final Function<DTO, DAO> dtoToEntityMapper;
 
 	protected GenericServiceImpl(DAORepository<DAO, ID> repository,
 		Function<DAO, DTO> entityToDtoMapper,

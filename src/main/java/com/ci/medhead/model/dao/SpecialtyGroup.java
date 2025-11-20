@@ -1,26 +1,39 @@
 package com.ci.medhead.model.dao;
 
-public enum SpecialtyGroup {
-    ANESTHESIE("Anesthésie"),
-    ONCOLOGIE_CLINIQUE("Oncologie clinique"),
-    GROUPE_DENTAIRE("Groupe dentaire"),
-    MEDECINE_URGENCE("Médecine d'urgence"),
-    GROUPE_MEDECINE_GENERALE("Groupe de médecine générale"),
-    OBSTETRIQUE_ET_GYNECOLOGIE("Obstétrique et gynécologie"),
-    GROUPE_PEDIATRIQUE("Groupe pédiatrique"),
-    GROUPE_PATHOLOGIE("Groupe de pathologie"),
-    GROUPE_PRONOSTICS_ET_SANTE_COMMUNAUTAIRE("Groupe Pronostics et gestion de la santé/Santé communautaire"),
-    GROUPE_PSYCHIATRIE("Groupe de psychiatrie"),
-    GROUPE_RADIOLOGIE("Groupe de radiologie"),
-    GROUPE_CHIRURGICAL("Groupe chirurgical");
+import java.util.ArrayList;
+import java.util.List;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
-    private final String displayName;
+@Entity
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class SpecialtyGroup {
 
-    SpecialtyGroup(String displayName) {
-        this.displayName = displayName;
-    }
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
 
-    public String getDisplayName() {
-        return displayName;
-    }
+	@Column(unique = true, nullable = false)
+	private String name;
+
+	@OneToMany(mappedBy = "group", cascade = CascadeType.ALL, orphanRemoval = true)
+	private List<Specialty> specialties = new ArrayList<>();
+
+	public SpecialtyGroup(String name) {
+		this.name = name;
+	}
 }

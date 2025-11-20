@@ -1,185 +1,97 @@
 package com.ci.medhead.service;
 
-import com.ci.medhead.model.dao.Hospital;
-import com.ci.medhead.model.dao.SpecialtyGroup;
-import com.ci.medhead.repository.RepositoryHospital;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Set;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import com.ci.medhead.model.dao.Hospital;
+import com.ci.medhead.model.dao.SpecialtyGroup;
+import com.ci.medhead.model.dto.DTOHospital;
+import com.ci.medhead.repository.RepositoryHospital;
+import com.ci.medhead.repository.RepositorySpecialty;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 class ServiceHospitalTest {
 
-    private RepositoryHospital repositoryHospital;
-    private ServiceHospital serviceHospital;
+	private RepositoryHospital repositoryHospital;
+	private RepositorySpecialty repositorySpecialty;
+	private ServiceHospital service;
 
-    @BeforeEach
-    void setUp() {
-        repositoryHospital = mock(RepositoryHospital.class);
-        serviceHospital = new ServiceHospital(repositoryHospital);
-    }
+	@BeforeEach
+	void setUp() {
+		repositoryHospital = mock(RepositoryHospital.class);
+		repositorySpecialty = mock(RepositorySpecialty.class);
+		service = new ServiceHospital(repositoryHospital, repositorySpecialty);
+	}
 
-    @Test
-    void getAllAvailableSpecialties_shouldReturnEmptyList_whenNoHospitals() {
-        // given
-        when(repositoryHospital.findAll()).thenReturn(List.of());
+	@Test
+	void getAllAvailableSpecialties_returnsListFromRepository() {
+		// GIVEN
+		List<String> mockSpecialties = List.of("Cardiologie", "Chirurgie", "Pédiatrie");
+		when(repositorySpecialty.findAvailableSpecialties()).thenReturn(mockSpecialties);
 
-        // when
-        List<String> result = serviceHospital.getAllAvailableSpecialties();
+		// WHEN
+		List<String> result = service.getAllAvailableSpecialties();
 
-        // then
-        assertThat(result).isEmpty();
-    }
+		// THEN
+		assertThat(result).containsExactlyInAnyOrder("Cardiologie", "Chirurgie", "Pédiatrie");
+		verify(repositorySpecialty, times(1)).findAvailableSpecialties();
+		verifyNoInteractions(repositoryHospital);
+	}
 
-    @Test
-    void getAllAvailableSpecialties_shouldReturnOnlySpecialtiesFromAvailableGroups() {
-        // given
-        Hospital h1 = Hospital.builder()
-            .name("Hôpital A")
-            .lat(48.85)
-            .lon(2.35)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_CHIRURGICAL))
-            .availableBeds(100)
-            .build();
+	@Test
+	void mappingEntityToDTO_shouldMapAllFieldsCorrectly() {
+		// GIVEN
+		SpecialtyGroup chirurgie = SpecialtyGroup.builder().name("CHIRURGICAL").build();
+		Hospital hospital = Hospital.builder()
+			.id(1L)
+			.name("Hôpital Général")
+			.lat(45.75)
+			.lon(4.85)
+			.availableBeds(100)
+			.specialtyGroups(Set.of(chirurgie))
+			.build();
 
-        Hospital h2 = Hospital.builder()
-            .name("Hôpital B")
-            .lat(48.86)
-            .lon(2.36)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE))
-            .availableBeds(50)
-            .build();
+		// WHEN
+		DTOHospital dto = service.entityToDtoMapper.apply(hospital);
 
-        when(repositoryHospital.findAll()).thenReturn(List.of(h1, h2));
+		// THEN
+		assertThat(dto.getId()).isEqualTo(1L);
+		assertThat(dto.getName()).isEqualTo("Hôpital Général");
+		assertThat(dto.getLat()).isEqualTo(45.75);
+		assertThat(dto.getLon()).isEqualTo(4.85);
+		assertThat(dto.getAvailableBeds()).isEqualTo(100);
+		assertThat(dto.getSpecialtyGroups()).containsExactly(chirurgie);
+	}
 
-        // when
-        List<String> result = serviceHospital.getAllAvailableSpecialties();
+	@Test
+	void mappingDTOToEntity_shouldMapAllFieldsCorrectly() {
+		// GIVEN
+		SpecialtyGroup chirurgie = SpecialtyGroup.builder().name("CHIRURGICAL").build();
+		DTOHospital dto = DTOHospital.builder()
+			.id(1L)
+			.name("Hôpital Général")
+			.lat(45.75)
+			.lon(4.85)
+			.availableBeds(100)
+			.specialtyGroups(Set.of(chirurgie))
+			.build();
 
-        // then
-        assertThat(result).isNotEmpty();
-        assertThat(result).contains("Chirurgie générale", "Cardiologie");
-    }
+		// WHEN
+		Hospital entity = service.dtoToEntityMapper.apply(dto);
 
-    @Test
-    void getAllAvailableSpecialties_shouldExcludeHospitalsWithNoBeds() {
-        // given
-        Hospital h1 = Hospital.builder()
-            .name("Hôpital A")
-            .lat(48.85)
-            .lon(2.35)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_CHIRURGICAL))
-            .availableBeds(0) // Pas de lits disponibles
-            .build();
-
-        Hospital h2 = Hospital.builder()
-            .name("Hôpital B")
-            .lat(48.86)
-            .lon(2.36)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE))
-            .availableBeds(50)
-            .build();
-
-        when(repositoryHospital.findAll()).thenReturn(List.of(h1, h2));
-
-        // when
-        List<String> result = serviceHospital.getAllAvailableSpecialties();
-
-        // then
-        assertThat(result).isNotEmpty();
-        // Ne doit contenir que les spécialités du groupe médecine générale
-        assertThat(result).contains("Cardiologie");
-        assertThat(result).doesNotContain("Chirurgie générale");
-    }
-
-    @Test
-    void getAllAvailableSpecialties_shouldNotDuplicateSpecialties_whenMultipleHospitalsHaveSameGroup() {
-        // given
-        Hospital h1 = Hospital.builder()
-            .name("Hôpital A")
-            .lat(48.85)
-            .lon(2.35)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_CHIRURGICAL))
-            .availableBeds(100)
-            .build();
-
-        Hospital h2 = Hospital.builder()
-            .name("Hôpital B")
-            .lat(48.86)
-            .lon(2.36)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_CHIRURGICAL))
-            .availableBeds(50)
-            .build();
-
-        when(repositoryHospital.findAll()).thenReturn(List.of(h1, h2));
-
-        // when
-        List<String> result = serviceHospital.getAllAvailableSpecialties();
-
-        // then
-        assertThat(result).isNotEmpty();
-        // Vérifier qu'il n'y a pas de doublons
-        long chirurgieGeneraleCount = result.stream()
-            .filter(s -> s.equals("Chirurgie générale"))
-            .count();
-        assertThat(chirurgieGeneraleCount).isEqualTo(1);
-    }
-
-    @Test
-    void getAllAvailableSpecialties_shouldReturnAllSpecialtiesFromMultipleGroups() {
-        // given
-        Hospital h1 = Hospital.builder()
-            .name("Centre Hospitalier")
-            .lat(48.85)
-            .lon(2.35)
-            .specialtyGroups(Set.of(
-                SpecialtyGroup.GROUPE_CHIRURGICAL,
-                SpecialtyGroup.GROUPE_MEDECINE_GENERALE,
-                SpecialtyGroup.GROUPE_PEDIATRIQUE
-            ))
-            .availableBeds(200)
-            .build();
-
-        when(repositoryHospital.findAll()).thenReturn(List.of(h1));
-
-        // when
-        List<String> result = serviceHospital.getAllAvailableSpecialties();
-
-        // then
-        assertThat(result).isNotEmpty();
-        assertThat(result).contains(
-            "Chirurgie générale",
-            "Cardiologie",
-            "Pédiatrie"
-        );
-    }
-
-    @Test
-    void getAllAvailableSpecialties_shouldReturnSortedList() {
-        // given
-        Hospital h1 = Hospital.builder()
-            .name("Hôpital A")
-            .lat(48.85)
-            .lon(2.35)
-            .specialtyGroups(Set.of(SpecialtyGroup.GROUPE_CHIRURGICAL))
-            .availableBeds(100)
-            .build();
-
-        when(repositoryHospital.findAll()).thenReturn(List.of(h1));
-
-        // when
-        List<String> result = serviceHospital.getAllAvailableSpecialties();
-
-        // then
-        assertThat(result).isNotEmpty();
-        // Vérifier que la liste est triée alphabétiquement (case insensitive)
-        for (int i = 0; i < result.size() - 1; i++) {
-            assertThat(result.get(i).toLowerCase())
-                .isLessThanOrEqualTo(result.get(i + 1).toLowerCase());
-        }
-    }
+		// THEN
+		assertThat(entity.getName()).isEqualTo("Hôpital Général");
+		assertThat(entity.getLat()).isEqualTo(45.75);
+		assertThat(entity.getLon()).isEqualTo(4.85);
+		assertThat(entity.getAvailableBeds()).isEqualTo(100);
+		assertThat(entity.getSpecialtyGroups()).containsExactly(chirurgie);
+	}
 }
+

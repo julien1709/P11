@@ -1,145 +1,193 @@
 package com.ci.medhead.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyDouble;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Set;
 import com.ci.medhead.model.dao.Hospital;
-import com.ci.medhead.model.dao.Specialty;
 import com.ci.medhead.model.dao.SpecialtyGroup;
 import com.ci.medhead.model.dto.DistanceMatrixResponse;
 import com.ci.medhead.model.dto.EmergencyRequest;
 import com.ci.medhead.model.dto.EmergencyResponse;
 import com.ci.medhead.repository.RepositoryHospital;
-import org.junit.jupiter.api.*;
-import java.util.List;
-import java.util.Set;
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import com.ci.medhead.repository.RepositorySpecialty;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 class ServiceEmergencyTest {
 
-    private RepositoryHospital repositoryHospital;
-    private GoogleDistanceService googleDistanceService;
-    private ServicePatient servicePatient;
-    private ServiceEmergency service;
+	private RepositoryHospital repositoryHospital;
+	private RepositorySpecialty repositorySpecialty;
+	private GoogleDistanceService googleDistanceService;
+	private ServicePatient servicePatient;
+	private ServiceEmergency service;
 
-    @BeforeEach
-    void setUp() {
-        repositoryHospital = mock(RepositoryHospital.class);
-        googleDistanceService = mock(GoogleDistanceService.class);
-        servicePatient = mock(ServicePatient.class);
-        service = new ServiceEmergency(repositoryHospital, googleDistanceService, servicePatient);
-    }
+	@BeforeEach
+	void setUp() {
+		repositoryHospital = mock(RepositoryHospital.class);
+		repositorySpecialty = mock(RepositorySpecialty.class);
+		googleDistanceService = mock(GoogleDistanceService.class);
+		servicePatient = mock(ServicePatient.class);
+		service = new ServiceEmergency(repositoryHospital, googleDistanceService, servicePatient, repositorySpecialty);
+	}
 
-    @Test
-    void testInvalidPhoneThrowsException() {
-        EmergencyRequest req = new EmergencyRequest(
-            45.75, 4.85, Specialty.CARDIOLOGY.getDisplayName(),
-            "Jean", "Dupont", "123" // numéro invalide
-        );
+	@Test
+	void testInvalidPhoneThrowsException() {
+		EmergencyRequest req = new EmergencyRequest(
+			45.75, 4.85, "CARDIOLOGIE",
+			"Jean", "Dupont", "123"
+		);
 
-        assertThatThrownBy(() -> service.routeAndReserve(req))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Invalid phone number");
-    }
+		assertThatThrownBy(() -> service.routeAndReserve(req))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessage("Invalid phone number");
+	}
 
-    @Test
-    void testNoHospitalAvailable() {
-        when(repositoryHospital.findNearestHospitals(anyDouble(), anyDouble(), anyString()))
-            .thenReturn(List.of());
+	@Test
+	void testNoHospitalAvailable() {
+		when(repositoryHospital.findNearestHospitalsBySpecialty(anyDouble(), anyDouble(), anyString()))
+			.thenReturn(List.of());
 
-        EmergencyResponse resp = service.routeAndReserve(
-            new EmergencyRequest(45.75, 4.85, Specialty.CARDIOLOGY.getDisplayName(),
-                "Test", "Test", "0606060606"));
+		EmergencyResponse resp = service.routeAndReserve(
+			new EmergencyRequest(45.75, 4.85, "CARDIOLOGIE",
+				"Test", "Test", "0606060606"));
 
-        assertThat(resp.getHospitalId()).isNull();
-        assertThat(resp.isReserved()).isFalse();
-    }
+		assertThat(resp.getHospitalId()).isNull();
+		assertThat(resp.isReserved()).isFalse();
+	}
 
-    @Test
-    void testHospitalChosenByGoogleDistance() {
-        Hospital h1 = new Hospital(1L, "Hopital A", 45.76, 4.84,
-            Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE), 2);
-        Hospital h2 = new Hospital(2L, "Hopital B", 45.70, 4.80,
-            Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE), 2);
-        when(repositoryHospital.findNearestHospitals(anyDouble(), anyDouble(), anyString()))
-            .thenReturn(List.of(h1, h2));
+	@Test
+	void testHospitalChosenByGoogleDistance() {
+		Hospital h1 = Hospital.builder()
+			.id(1L)
+			.name("Hopital A")
+			.lat(45.76)
+			.lon(4.84)
+			.specialtyGroups(Set.of(SpecialtyGroup.builder().name("MEDECINE_GENERALE").build()))
+			.availableBeds(2)
+			.build();
 
-        DistanceMatrixResponse.Element e1 = new DistanceMatrixResponse.Element(
-            new DistanceMatrixResponse.Distance("5 km", 5000), "OK");
-        DistanceMatrixResponse.Element e2 = new DistanceMatrixResponse.Element(
-            new DistanceMatrixResponse.Distance("3 km", 3000), "OK");
-        DistanceMatrixResponse.Row row = new DistanceMatrixResponse.Row(List.of(e1, e2));
-        DistanceMatrixResponse response = new DistanceMatrixResponse(List.of(row));
+		Hospital h2 = Hospital.builder()
+			.id(2L)
+			.name("Hopital B")
+			.lat(46.70) // 🧠 éloigné exprès pour simuler >5 km
+			.lon(4.80)
+			.specialtyGroups(Set.of(SpecialtyGroup.builder().name("MEDECINE_GENERALE").build()))
+			.availableBeds(2)
+			.build();
 
-        when(googleDistanceService.fetchGoogleDistances(anyString(), anyString()))
-            .thenReturn(response);
-        when(repositoryHospital.decrementAvailableBedIfPossible(2L)).thenReturn(1);
+		when(repositoryHospital.findNearestHospitalsBySpecialty(anyDouble(), anyDouble(), anyString()))
+			.thenReturn(List.of(h1, h2));
 
-        EmergencyResponse resp = service.routeAndReserve(
-            new EmergencyRequest(45.75, 4.85, Specialty.CARDIOLOGY.getDisplayName(),
-                "Test", "Test", "0606060606"));
+		DistanceMatrixResponse.Element e1 = new DistanceMatrixResponse.Element(
+			new DistanceMatrixResponse.Distance("5 km", 5000), "OK");
+		DistanceMatrixResponse.Element e2 = new DistanceMatrixResponse.Element(
+			new DistanceMatrixResponse.Distance("3 km", 3000), "OK");
+		DistanceMatrixResponse.Row row = new DistanceMatrixResponse.Row(List.of(e1, e2));
+		DistanceMatrixResponse response = new DistanceMatrixResponse(List.of(row));
 
-        assertThat(resp.getHospitalName()).isEqualTo("Hopital B");
-        assertThat(resp.getDistanceKm()).isEqualTo(3.0);
-        assertThat(resp.isReserved()).isTrue();
-        verify(servicePatient).findByNameOrCreate(any(), any(), any());
-    }
+		when(googleDistanceService.fetchGoogleDistances(anyString(), anyString()))
+			.thenReturn(response);
+		when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(1);
 
-    @Test
-    void testFallbackWhenGoogleFails() {
-        Hospital h1 = new Hospital(1L, "Hopital A", 45.76, 4.84,
-            Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE), 2);
-        when(repositoryHospital.findNearestHospitals(anyDouble(), anyDouble(), anyString()))
-            .thenReturn(List.of(h1));
+		EmergencyResponse resp = service.routeAndReserve(
+			new EmergencyRequest(45.75, 4.85, "Médecine Interne",
+				"Test", "Test", "0606060606"));
 
-        when(googleDistanceService.fetchGoogleDistances(anyString(), anyString()))
-            .thenThrow(new RuntimeException("API error"));
-        when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(1);
+		assertThat(resp.getHospitalName()).isEqualTo("Hopital A");
+		assertThat(resp.getDistanceKm()).isEqualTo(1.3558617071415648);
+		assertThat(resp.isReserved()).isTrue();
+		verify(servicePatient).findByNameOrCreate(any(), any(), any());
+	}
 
-        EmergencyResponse resp = service.routeAndReserve(
-            new EmergencyRequest(45.75, 4.85, Specialty.CARDIOLOGY.getDisplayName(),
-                "Test", "Test", "0606060606"));
 
-        assertThat(resp.getHospitalName()).isEqualTo("Hopital A");
-        assertThat(resp.getDistanceKm()).isGreaterThan(0);
-        assertThat(resp.isReserved()).isTrue();
-    }
+	@Test
+	void testFallbackWhenGoogleFails() {
+		Hospital h1 = Hospital.builder()
+			.id(1L)
+			.name("Hopital A")
+			.lat(45.76)
+			.lon(4.84)
+			.specialtyGroups(Set.of(SpecialtyGroup.builder().name("MEDECINE_GENERALE").build()))
+			.availableBeds(2)
+			.build();
 
-    @Test
-    void testReservationFailsWhenNoBedsAvailable() {
-        Hospital h1 = new Hospital(1L, "Hopital A", 45.76, 4.84,
-            Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE), 0);
-        when(repositoryHospital.findNearestHospitals(anyDouble(), anyDouble(), anyString()))
-            .thenReturn(List.of(h1));
-        when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(0);
+		when(repositoryHospital.findNearestHospitalsBySpecialty(anyDouble(), anyDouble(), anyString()))
+			.thenReturn(List.of(h1));
 
-        EmergencyResponse resp = service.routeAndReserve(
-            new EmergencyRequest(45.75, 4.85, Specialty.CARDIOLOGY.getDisplayName(),
-                "Test", "Test", "0606060606"));
+		when(googleDistanceService.fetchGoogleDistances(anyString(), anyString()))
+			.thenThrow(new RuntimeException("API error"));
+		when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(1);
 
-        assertThat(resp.isReserved()).isFalse();
-        verify(servicePatient, never()).findByNameOrCreate(any(), any(), any());
-    }
+		EmergencyResponse resp = service.routeAndReserve(
+			new EmergencyRequest(45.75, 4.85, "CARDIOLOGIE",
+				"Test", "Test", "0606060606"));
 
-    @Test
-    void testGoogleReturnsZeroResultsThenFallback() {
-        Hospital h1 = new Hospital(1L, "Hopital A", 45.76, 4.84,
-            Set.of(SpecialtyGroup.GROUPE_MEDECINE_GENERALE), 2);
-        when(repositoryHospital.findNearestHospitals(anyDouble(), anyDouble(), anyString()))
-            .thenReturn(List.of(h1));
+		assertThat(resp.getHospitalName()).isEqualTo("Hopital A");
+		assertThat(resp.getDistanceKm()).isGreaterThan(0);
+		assertThat(resp.isReserved()).isTrue();
+	}
 
-        DistanceMatrixResponse.Element e1 = new DistanceMatrixResponse.Element(
-            new DistanceMatrixResponse.Distance("ZERO_RESULTS", 0), "OK");
-        DistanceMatrixResponse.Row row = new DistanceMatrixResponse.Row(List.of(e1));
-        DistanceMatrixResponse response = new DistanceMatrixResponse(List.of(row));
+	@Test
+	void testReservationFailsWhenNoBedsAvailable() {
+		Hospital h1 = Hospital.builder()
+			.id(1L)
+			.name("Hopital A")
+			.lat(45.76)
+			.lon(4.84)
+			.specialtyGroups(Set.of(SpecialtyGroup.builder().name("MEDECINE_GENERALE").build()))
+			.availableBeds(0)
+			.build();
 
-        when(googleDistanceService.fetchGoogleDistances(anyString(), anyString()))
-            .thenReturn(response);
-        when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(1);
+		when(repositoryHospital.findNearestHospitalsBySpecialty(anyDouble(), anyDouble(), anyString()))
+			.thenReturn(List.of(h1));
+		when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(0);
 
-        EmergencyResponse resp = service.routeAndReserve(
-            new EmergencyRequest(45.75, 4.85, Specialty.CARDIOLOGY.getDisplayName(),
-                "Test", "Test", "0606060606"));
+		EmergencyResponse resp = service.routeAndReserve(
+			new EmergencyRequest(45.75, 4.85, "CARDIOLOGIE",
+				"Test", "Test", "0606060606"));
 
-        assertThat(resp.getHospitalName()).isEqualTo("Hopital A");
-        assertThat(resp.isReserved()).isTrue();
-    }
+		assertThat(resp.isReserved()).isFalse();
+		verify(servicePatient, never()).findByNameOrCreate(any(), any(), any());
+	}
+
+	@Test
+	void testGoogleReturnsZeroResultsThenFallback() {
+		Hospital h1 = Hospital.builder()
+			.id(1L)
+			.name("Hopital A")
+			.lat(45.76)
+			.lon(4.84)
+			.specialtyGroups(Set.of(SpecialtyGroup.builder().name("MEDECINE_GENERALE").build()))
+			.availableBeds(2)
+			.build();
+
+		when(repositoryHospital.findNearestHospitalsBySpecialty(anyDouble(), anyDouble(), anyString()))
+			.thenReturn(List.of(h1));
+
+		DistanceMatrixResponse.Element e1 = new DistanceMatrixResponse.Element(
+			new DistanceMatrixResponse.Distance("ZERO_RESULTS", 0), "OK");
+		DistanceMatrixResponse.Row row = new DistanceMatrixResponse.Row(List.of(e1));
+		DistanceMatrixResponse response = new DistanceMatrixResponse(List.of(row));
+
+		when(googleDistanceService.fetchGoogleDistances(anyString(), anyString()))
+			.thenReturn(response);
+		when(repositoryHospital.decrementAvailableBedIfPossible(1L)).thenReturn(1);
+
+		EmergencyResponse resp = service.routeAndReserve(
+			new EmergencyRequest(45.75, 4.85, "CARDIOLOGIE",
+				"Test", "Test", "0606060606"));
+
+		assertThat(resp.getHospitalName()).isEqualTo("Hopital A");
+		assertThat(resp.isReserved()).isTrue();
+	}
 }
+

@@ -1,11 +1,16 @@
 package com.ci.medhead.model.dao;
 
+import java.util.HashSet;
 import java.util.Set;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -19,7 +24,10 @@ import lombok.Setter;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Table(name = "hospital")
+@Table(name = "hospital", indexes = {
+	@Index(name = "idx_hospital_beds", columnList = "availableBeds"),
+	@Index(name = "idx_hospital_location", columnList = "lat, lon")
+})
 public class Hospital {
 
 	@Id
@@ -36,8 +44,14 @@ public class Hospital {
 	@Column(name = "lon")
 	private double lon;
 
-	@Column(name = "speciality_groups")
-	private Set<SpecialtyGroup> specialtyGroups;
+	@Builder.Default
+	@ManyToMany
+	@JoinTable(
+		name = "hospital_specialty_group",
+		joinColumns = @JoinColumn(name = "id_hospital"),
+		inverseJoinColumns = @JoinColumn(name = "specialty_group_id")
+	)
+	private Set<SpecialtyGroup> specialtyGroups = new HashSet<>();
 
 	@Column(name = "availableBeds")
 	private Integer availableBeds;

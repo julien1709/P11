@@ -1,6 +1,5 @@
 package com.ci.medhead.model.dto;
 
-import com.ci.medhead.model.dao.Specialty;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
