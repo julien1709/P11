@@ -70,28 +70,20 @@ public class ServiceEmergency {
 			throw new IllegalArgumentException("Invalid phone number");
 		}
 
-		long start = System.currentTimeMillis();
 		List<Hospital> candidates = repositoryHospital.findNearestHospitalsBySpecialty(
 			req.getLatitude(), req.getLongitude(), req.getSpecialty());
-		System.out.println("SQL: " + (System.currentTimeMillis() - start) + "ms");
 
 		if (candidates.isEmpty()) {
 			return new EmergencyResponse(null, null, Double.NaN, false);
 		}
-		start = System.currentTimeMillis();
 
 		RoadResult result = getNearestByRoad(req, candidates);
-		System.out.println("Google: " + (System.currentTimeMillis() - start) + "ms");
 
 		Hospital chosen = result.hospital();
 
-		start = System.currentTimeMillis();
 		int updated = repositoryHospital.decrementAvailableBedIfPossible(chosen.getId());
-		System.out.println("UPDATE: " + (System.currentTimeMillis() - start) + "ms");
 
 		boolean reserved = updated > 0;
-
-		start = System.currentTimeMillis();
 
 		if (reserved) {
 			CompletableFuture.runAsync(() ->
@@ -99,7 +91,6 @@ public class ServiceEmergency {
 				VIRTUAL_EXECUTOR
 			);
 		}
-		System.out.println("Patient async launch: " + (System.currentTimeMillis() - start) + "ms");
 
 		return new EmergencyResponse(chosen.getId(), chosen.getName(), result.distanceKm(), reserved);
 	}
